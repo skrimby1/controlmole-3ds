@@ -100,7 +100,9 @@ void sfx(Sfx s) {
 // Mood pitches and vowel steps from the rant clips (tools/make_rant_media.py).
 static const int BASE[MOOD_COUNT] = {410, 470, 400, 430, 480, 340, 390, 520, 360, 300};
 
-void babble(char c, Mood mood) {
+void babble(char c, Mood mood) { babblePitch(c, mood, 0); }
+
+void babblePitch(char c, Mood mood, int pitch) {
   if (!on || !talk.data || !isalnum((unsigned char)c)) return;
   int semis;
   switch (tolower((unsigned char)c)) {
@@ -112,6 +114,7 @@ void babble(char c, Mood mood) {
     default: semis = rand() % 5 - 2;
   }
   if (isupper((unsigned char)c)) semis += 2;
+  semis += pitch;  // a friend's voice, -12 to +6
   // The nearest semitone to the mood's base pitch moved by [semis].
   int midi = (int)lroundf(69 + 12 * log2f(BASE[mood] / 440.0f)) + semis;
   if (midi < BABBLE_LO) midi = BABBLE_LO;

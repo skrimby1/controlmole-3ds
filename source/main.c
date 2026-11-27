@@ -12,19 +12,22 @@
 #include "anim.h"
 #include "data.h"
 #include "draw.h"
+#include "friends.h"
 #include "looks.h"
 #include "mole.h"
 #include "sound.h"
 #include "titles.h"
 #include "trophies.h"
+#include "ui.h"
 
 extern int drawDX;
 
-typedef enum { TAB_TODAY, TAB_GAMES, TAB_RULES, TAB_TROPHIES, TAB_DRESS, TAB_COUNT } Tab;
-static const char* TAB_NAMES[TAB_COUNT] = {"TODAY", "GAMES", "RULES", "TROPHIES", "DRESS UP"};
+typedef enum { TAB_TODAY, TAB_GAMES, TAB_RULES, TAB_TROPHIES, TAB_DRESS, TAB_FRIENDS, TAB_COUNT } Tab;
+static const char* TAB_NAMES[TAB_COUNT] = {"TODAY", "GAMES", "RULES", "TROPHIES", "DRESS UP",
+                                          "FRIENDS"};
 
 static Tab tab = TAB_TODAY;
-static u32 tick;
+u32 tick;
 static bool title = true;  // the title screen first
 
 typedef enum { SCENE_MOLE, SCENE_BURST, SCENE_PAN, SCENE_DANCE } Scene;
@@ -41,17 +44,26 @@ static float clamp01(float t) { return t < 0 ? 0 : t > 1 ? 1 : t; }
 // --------------------------------------------------------------- dialogue ----
 static char lines[6][220];
 static int nLines, lineAt, typed;
+// Who's talking: Mole, or a friend at their own voice pitch.
+static char speaker[24] = "MOLE";
+static int speakerPitch;
 
 static void say(int n, char src[][200]) {
+  snprintf(speaker, sizeof speaker, "MOLE"), speakerPitch = 0;
   nLines = n > 6 ? 6 : n;
   for (int i = 0; i < nLines; i++) snprintf(lines[i], sizeof lines[i], "%s", src[i]);
   lineAt = 0, typed = 0;
 }
 
-static void say1(const char* s) {
+void sayAs(const char* who, int pitch, const char* s) {
+  snprintf(speaker, sizeof speaker, "%s", who), speakerPitch = pitch;
   snprintf(lines[0], sizeof lines[0], "%s", s);
   nLines = 1, lineAt = 0, typed = 0;
 }
+
+void say1(const char* s) { sayAs("MOLE", 0, s); }
+
+const char* speakerName(void) { return speaker; }
 
 static bool dialogueDone(void) { return typed >= (int)strlen(lines[lineAt]); }
 
@@ -60,7 +72,7 @@ static bool dialogueDone(void) { return typed >= (int)strlen(lines[lineAt]); }
 static void typeOn(Mood mood) {
   if (dialogueDone() || tick % 2) return;
   char c = lines[lineAt][typed++];
-  if (typed % 2) babble(c, mood);
+  if (typed % 2) babblePitch(c, mood, speakerPitch);
 }
 
 static void dialogueNext(void) {
@@ -106,6 +118,11 @@ static void hopState(float* sx, float* sy, int* lift, int* dx) {
   if (shakeAt != ~0u && tick - shakeAt < 25) *dx = SHAKE[(tick - shakeAt) * 7 / 25];
 }
 
+void moleHop(void) {
+  hopAt = tick, landed = false;
+  sfx(SFX_HOP);
+}
+
 static void poke(Mood mood) {
   if (mood == MOOD_FURIOUS) {
     shakeAt = tick;
@@ -121,7 +138,7 @@ static Today today_;
 static RotScore score;
 static MoleState mole;
 static int streak;
-static s64 now;
+s64 now;
 static GameRow games[48];
 static int nGames;
 static u32 freshTrophies;
@@ -161,8 +178,10 @@ static void drawBox(int by) {
   const int bx = 8, bw = TOP_W - 16, bh = 72;
   box(bx, by, bw, bh, C_CREAM, false);
   // The name tag, like the phone's speech bubble.
-  box(bx + 10, by - 11, 44, 17, C_CHESTNUT, false);
-  text(bx + 32, by - 7, "MOLE", C_CREAM, ALIGN_CENTER);
+  int tagW = textWidth(speaker) + 20;
+  if (tagW < 44) tagW = 44;
+  box(bx + 10, by - 11, tagW, 17, C_CHESTNUT, false);
+  text(bx + 10 + tagW / 2, by - 7, speaker, C_CREAM, ALIGN_CENTER);
   textWrap(bx + 10, by + 12, bw - 24, lines[lineAt], C_INK, typed);
   if (dialogueDone() && nLines > 1) moreArrow(bx + bw - 16, by + bh - 13, tick);
 }
@@ -357,14 +376,14 @@ static void leaveTitle(void) {
 // ------------------------------------------------------------- bottom ----
 static int scrollY, cursor;
 static touchPosition touch;
-static bool touching, tapped;
-static int tapX, tapY;
+bool touching, tapped;
+int tapX, tapY;
 
-static bool hit(int x, int y, int w, int h) {
+bool hit(int x, int y, int w, int h) {
   return tapped && tapX >= x && tapX < x + w && tapY >= y && tapY < y + h;
 }
 
-static void section(int x, int y, int w, int h, const char* label) {
+void section(int x, int y, int w, int h, const char* label) {
   box(x, y, w, h, C_CREAM, false);
   text(x + 8, y + 7, label, C_MUTED, ALIGN_LEFT);
 }
@@ -1089,6 +1108,15 @@ static void drawTabs(void) {
     box(i * w + 2, y, w - 4, 28, on ? C_BAND : C_CREAM, on);
     text(i * w + w / 2, y + 9 + (on ? 1 : 0), TAB_NAMES[i], on ? C_CREAM : C_MUTED, ALIGN_CENTER);
   }
+  // Unread notes wait as a count on FRIENDS.
+  int unread = friendsUnread();
+  if (unread) {
+    char b[8];
+    snprintf(b, sizeof b, "%d", unread > 9 ? 9 : unread);
+    int bx = TAB_FRIENDS * w + w - 14, by = y - 6 + ((tick / 20) % 2);
+    box(bx, by, 14, 14, C_BAND, false);
+    text(bx + 7, by + 2, b, C_CREAM, ALIGN_CENTER);
+  }
 }
 
 // Tabs slide across like pages: 14 frames at 60 fps, on whole pixels.
@@ -1113,6 +1141,7 @@ static void switchTabDir(Tab t, int dir) {
     say1("Try things on me! Trophies earn you furs and headbands to keep, and every hat and "
          "outfit is yours to wear, dig dig.");
   }
+  else if (t == TAB_FRIENDS) friendsOpen();
   else if (t == TAB_RULES) say1("These are our rules. Tap a day up top to give it its own, "
                                 "and I'll keep you to them, dig dig!");
   else say(mole.count, mole.lines);
@@ -1127,6 +1156,7 @@ static void drawTab(Tab t) {
     case TAB_RULES: drawRules(); break;
     case TAB_TROPHIES: drawTrophies(); break;
     case TAB_DRESS: drawDress(); break;
+    case TAB_FRIENDS: friendsDraw(); break;
     default: break;
   }
 }
@@ -1201,7 +1231,7 @@ static void input(u32 down, u32 held, u32 repeat) {
     return;
   }
   if (down & KEY_A && tab != TAB_RULES && boxReady()) {
-    if (dialogueDone()) poke(tab == TAB_DRESS ? MOOD_PROUD : mole.mood);
+    if (dialogueDone()) poke(tab == TAB_DRESS || tab == TAB_FRIENDS ? MOOD_PROUD : mole.mood);
     dialogueNext();
   }
   // X pokes Mole on any tab.
@@ -1214,6 +1244,10 @@ static void input(u32 down, u32 held, u32 repeat) {
   }
   if (tab == TAB_DRESS) {
     if (!sliding()) dressInput(down, repeat);
+    return;
+  }
+  if (tab == TAB_FRIENDS) {
+    if (!sliding()) friendsInput(down, repeat);
     return;
   }
   int rows = tab == TAB_GAMES ? nGames : tab == TAB_TROPHIES ? TROPHIES : 0;
@@ -1258,6 +1292,7 @@ int main(void) {
   looksShow(&worn);
   looksWritePlugin(&worn);
   refresh(true);
+  friendsInit();
   moodLoad(mole.mood);
   animOpen(&happy, "happy");
 
@@ -1281,6 +1316,8 @@ int main(void) {
       scrollY -= touch.py - lastY;
       if (scrollY < 0) scrollY = 0;
     }
+    if (touching && wasTouching && tab == TAB_FRIENDS && friendsScrolls() && !title)
+      friendsScroll(touch.py - lastY);
     lastY = touch.py;
 
     if (tick - lastRefresh > 60 * 30) {
@@ -1294,10 +1331,20 @@ int main(void) {
       startDance(freshTrophies);
       freshTrophies = 0;
     }
-    // Dress up shows him proud, in whatever he's trying on.
+    // Dress up shows him proud, in whatever he's trying on; Friends shows
+    // whoever you're looking at, in their look and with their face.
     worn = wornLook();
-    looksShow(tab == TAB_DRESS && !title ? &trying : &worn);
-    if (scene != SCENE_BURST) moodLoad(tab == TAB_DRESS && !title ? MOOD_COUNT : mole.mood);
+    char wornKey[64];
+    lookKey(&worn, wornKey, sizeof wornKey);
+    friendsSetLook(wornKey);
+    friendsUpdate();
+    Look friendLook;
+    Mood friendMood;
+    bool friendTop = tab == TAB_FRIENDS && !title && scene == SCENE_MOLE && !sliding() &&
+                     friendsTop(&friendLook, &friendMood);
+    looksShow(friendTop ? &friendLook : tab == TAB_DRESS && !title ? &trying : &worn);
+    if (scene != SCENE_BURST)
+      moodLoad(friendTop ? friendMood : tab == TAB_DRESS && !title ? MOOD_COUNT : mole.mood);
     updateScene();
     if (title) updateTitle();
     if (title) {
@@ -1305,7 +1352,7 @@ int main(void) {
     } else if (scene == SCENE_DANCE) {
       typeOn(MOOD_PROUD);
     } else if (boxReady()) {
-      typeOn(tab == TAB_DRESS ? MOOD_PROUD : mole.mood);
+      typeOn(tab == TAB_DRESS || tab == TAB_FRIENDS ? MOOD_PROUD : mole.mood);
     }
 
     float depth = osGet3DSliderState();
@@ -1324,9 +1371,11 @@ int main(void) {
     C3D_FrameEnd(0);
     tick++;
     if (askRow >= 0) askNumber();  // the keyboard applet runs between frames
+    friendsBetweenFrames();
   }
 
   saveRules();
+  friendsExit();
   musicStop();
   animClose(&burst);
   animClose(&dance);
