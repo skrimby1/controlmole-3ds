@@ -289,8 +289,9 @@ static int faceIcon(const char* f) {
 
 static void weekLine(const Person* p, char* buf, int n) {
   if (!p->days) snprintf(buf, n, "No days yet this week");
+  // An iPhone sends no minutes, only its days under goal, like on the phones.
   else if (p->average < 0) snprintf(buf, n, "%d/%d days under goal", p->under, p->days);
-  else snprintf(buf, n, "%d/%d under goal, %d min a day", p->under, p->days, p->average);
+  else snprintf(buf, n, "%d min a day", p->average);
 }
 
 // The server's order (ranked in the Worker), for putting yourself in.
