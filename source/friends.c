@@ -1141,7 +1141,8 @@ static void noteCard(int x, int y, const char* name, const char* look, const cha
     text(x + tw + 4, y + 3, first, C_INK, ALIGN_LEFT);
     const char* rest = clean + cut;
     while (*rest == ' ') rest++;
-    if (*rest) textWrap(x + 5, y + 3 + 8 * scale, w - 10, rest, C_INK, -1);
+    // A small card's ruled lines are closer than a line of text, so it gets a full line.
+    if (*rest) textWrap(x + 5, y + 3 + (8 * scale < LINE_H ? LINE_H : 8 * scale), w - 10, rest, C_INK, -1);
   }
 }
 
