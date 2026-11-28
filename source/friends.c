@@ -12,6 +12,7 @@
 #include "data.h"
 #include "draw.h"
 #include "net.h"
+#include "plaza.h"
 #include "sound.h"
 #include "ui.h"
 
@@ -32,6 +33,8 @@ typedef struct {
   char face[12];
   int pitch;
   int days, under, average;  // this week; average -1 = none (an iPhone)
+  int homeDays, homeUnder;   // the last seven days, for their home in the plaza
+  char bio[160];             // their profile note's line
 } Person;
 
 typedef struct {
@@ -175,6 +178,9 @@ static void parsePerson(json_object* o, Person* p) {
   p->pitch = jint(o, "pitch", 0);
   json_object* w = jget(o, "week");
   p->days = jint(w, "days", 0), p->under = jint(w, "under", 0), p->average = jint(w, "average", -1);
+  json_object* h = jget(o, "home");
+  p->homeDays = h ? jint(h, "days", 0) : p->days, p->homeUnder = h ? jint(h, "under", 0) : p->under;
+  ascii(p->bio, sizeof p->bio, jstr(o, "bio"));
 }
 
 static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -403,9 +409,11 @@ static void api(Req r, int arg, const char* method, const char* path, json_objec
 }
 
 static void fetchFriends(void) {
-  char path[96], q[48];
+  char path[120], q[48], home[11];
   weekQuery(q, sizeof q);
-  snprintf(path, sizeof path, "/v1/friends?%s", q);
+  // The plaza's homes show the last seven days, not the week.
+  isoDay(dayStart(now) - 6 * 86400LL, home);
+  snprintf(path, sizeof path, "/v1/friends?%s&home=%s", q, home);
   api(R_FRIENDS, 0, "GET", path, NULL);
   lastFriends = tick;
 }
@@ -451,6 +459,8 @@ static void uploadDays(void) {
   api(R_DAYS, 0, "PUT", "/v1/days", body);
 }
 
+static void syncPlaza(void);
+
 static void markRead(void) {
   json_object* ids = json_object_new_array();
   for (int i = 0; i < nNotes; i++)
@@ -458,6 +468,7 @@ static void markRead(void) {
       json_object_array_add(ids, json_object_new_int(notes[i].id));
       notes[i].unread = false;
     }
+  syncPlaza();
   if (!json_object_array_length(ids)) {
     json_object_put(ids);
     return;
@@ -477,6 +488,7 @@ static void showPerson(const Person* p, bool isFriend, bool inGroup) {
   screen = F_PERSON, armed = -1;
   fetchPerson(p->id);
   bool self = !strcmp(p->id, me.id);
+  plazaGoTo(p->id);
   char line[220], w[64];
   weekLine(p, w, sizeof w);
   if (self)
@@ -547,6 +559,35 @@ static void problem(const char* code) {
 }
 
 // -------------------------------------------------------------- replies ----
+// The plaza on the top screen: who lives there and who holds a note up.
+static void toPlaza(const Person* p, PlazaPerson* o) {
+  memset(o, 0, sizeof *o);
+  snprintf(o->id, sizeof o->id, "%s", p->id);
+  snprintf(o->name, sizeof o->name, "%s", p->name);
+  snprintf(o->look, sizeof o->look, "%s", p->look);
+  snprintf(o->face, sizeof o->face, "%s", p->face);
+  snprintf(o->bio, sizeof o->bio, "%s", p->bio);
+  o->days = p->homeDays, o->under = p->homeUnder;
+  for (int i = 0; i < nNotes; i++)
+    if (notes[i].unread && !notes[i].group[0] && !strcmp(notes[i].from.id, p->id)) o->unread = true;
+}
+
+static void syncPlaza(void) {
+  static PlazaPerson pf[100];
+  static PlazaGroup pg[10];
+  PlazaPerson pm;
+  toPlaza(&me, &pm);
+  snprintf(pm.look, sizeof pm.look, "%s", myLook);
+  for (int i = 0; i < nFriends; i++) toPlaza(&friendList[i], &pf[i]);
+  for (int i = 0; i < nGroups; i++) {
+    snprintf(pg[i].id, sizeof pg[i].id, "%s", groupList[i].id);
+    snprintf(pg[i].name, sizeof pg[i].name, "%s", groupList[i].name);
+  }
+  plazaSet(&pm, pf, nFriends, pg, nGroups);
+}
+
+bool friendsPlaza(void) { return token[0] && haveMe && screen != F_TAG && screen != F_START; }
+
 static void gotReply(NetReply* r) {
   json_object* j = r->body ? json_tokener_parse(r->body) : NULL;
   if (r->status == 0 || r->status >= 300) {
@@ -569,7 +610,7 @@ static void gotReply(NetReply* r) {
       snprintf(token, sizeof token, "%s", jstr(j, "token"));
       netSetToken(token);
       saveIni();
-      parsePerson(j, &me), haveMe = true;
+      parsePerson(j, &me), haveMe = true, syncPlaza();
       snprintf(myCode, sizeof myCode, "%s", jstr(j, "code"));
       snprintf(myRawName, sizeof myRawName, "%s", jstr(j, "name"));
       // The face goes in a second step, as the phone does it.
@@ -592,7 +633,7 @@ static void gotReply(NetReply* r) {
     case R_PATCH:
     case R_CODE: {
       int days = me.days, under = me.under, avg = me.average;
-      parsePerson(j, &me), haveMe = true;
+      parsePerson(j, &me), haveMe = true, syncPlaza();
       me.days = days, me.under = under, me.average = avg;
       snprintf(myCode, sizeof myCode, "%s", jstr(j, "code"));
       snprintf(myRawName, sizeof myRawName, "%s", jstr(j, "name"));
@@ -621,6 +662,7 @@ static void gotReply(NetReply* r) {
       for (int i = 0; arr && i < (int)json_object_array_length(arr) && nFriends < 100; i++)
         parsePerson(json_object_array_get_idx(arr, i), &friendList[nFriends++]);
       friendsLoaded = true;
+      syncPlaza();
       break;
     }
     case R_GROUPS: {
@@ -634,6 +676,7 @@ static void gotReply(NetReply* r) {
         snprintf(G->code, sizeof G->code, "%s", jstr(g, "code"));
         G->members = jint(g, "members", 1), G->mine = jbool(g, "mine");
       }
+      syncPlaza();
       break;
     }
     case R_NEWGROUP: {
@@ -768,6 +811,7 @@ static void gotReply(NetReply* r) {
       }
       if (fresh) {
         saveNotes();
+        syncPlaza();
         sfx(SFX_CHIME);
         char line[200];
         if (fresh == 1) snprintf(line, sizeof line, "Psst! %s left you a note. It's under FRIENDS, then NOTES.", who);
@@ -851,6 +895,7 @@ void friendsExit(void) { netExit(); }
 void friendsSetLook(const char* key) {
   if (!strcmp(key, myLook)) return;
   snprintf(myLook, sizeof myLook, "%s", key);
+  if (haveMe) syncPlaza();
   if (!haveMe || !strcmp(me.look, key)) return;
   snprintf(me.look, sizeof me.look, "%s", key);
   json_object* b = json_object_new_object();
@@ -1240,6 +1285,7 @@ static void drawGroups(void) {
       board = *g, boardLoaded = false, nBoard = 0, scroll = 0;
       screen = F_BOARD;
       fetchBoard();
+      plazaGoTo(g->id);
     }
   }
 }

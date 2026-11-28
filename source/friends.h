@@ -26,3 +26,5 @@ void friendsBetweenFrames(void);
 int friendsUnread(void);
 // Who stands on the top screen while the tab is open: false keeps Mole.
 bool friendsTop(Look* look, Mood* mood);
+// Whether Mole Plaza takes the top screen (signed up, past the name tag).
+bool friendsPlaza(void);

@@ -13,6 +13,7 @@
 #include "data.h"
 #include "draw.h"
 #include "friends.h"
+#include "plaza.h"
 #include "looks.h"
 #include "mole.h"
 #include "sound.h"
@@ -48,7 +49,10 @@ static int nLines, lineAt, typed;
 static char speaker[24] = "MOLE";
 static int speakerPitch;
 
+static u32 saidAt;  // the plaza hides the box a while after the last line
+
 static void say(int n, char src[][200]) {
+  saidAt = tick;
   snprintf(speaker, sizeof speaker, "MOLE"), speakerPitch = 0;
   nLines = n > 6 ? 6 : n;
   for (int i = 0; i < nLines; i++) snprintf(lines[i], sizeof lines[i], "%s", src[i]);
@@ -56,6 +60,7 @@ static void say(int n, char src[][200]) {
 }
 
 void sayAs(const char* who, int pitch, const char* s) {
+  saidAt = tick;
   snprintf(speaker, sizeof speaker, "%s", who), speakerPitch = pitch;
   snprintf(lines[0], sizeof lines[0], "%s", s);
   nLines = 1, lineAt = 0, typed = 0;
@@ -237,6 +242,9 @@ static void updateTitle(void) {
   if (t == PROMPT_AT) homePlay();
 }
 
+// The Friends tab shows Mole Plaza up there once you have a name tag.
+static bool inPlaza(void) { return tab == TAB_FRIENDS && !title && scene == SCENE_MOLE && friendsPlaza(); }
+
 static void drawTop(int eye, float depth) {
   // Paper behind the screen, Mole on it, the dialogue box in front.
   int far = (int)(depth * 5 + 0.5f), near = (int)(depth * 3 + 0.5f);
@@ -266,6 +274,20 @@ static void drawTop(int eye, float depth) {
     C2D_Image f = animFrame(&burst, i);
     C2D_DrawImageAt(f, MOLE_X + burst.ox, CAM_BURST + burst.oy, 0.5f, NULL, 1, 1);
     looksDrawFrame("burst", i, MOLE_X, CAM_BURST);
+    return;
+  }
+  if (inPlaza()) {
+    plazaDraw(eye, depth);
+    // Mole's box comes up while someone talks, and goes again after.
+    u32 since = tick - saidAt, shown = strlen(lines[lineAt]) * 2 + 300;
+    if (since < shown + BOX_TICKS) {
+      float in = since < BOX_TICKS ? 1 - easeOut(since / (float)BOX_TICKS)
+               : since > shown ? (since - shown) / (float)BOX_TICKS : 0;
+      int by = BOX_Y + (int)(in * (SCR_H - BOX_Y + 12) + 0.5f);
+      drawDX = eye ? -near : near;
+      drawBox(by);
+      drawDX = 0;
+    }
     return;
   }
   // A tall hat moves him (and his room) down, so it isn't cut off.
@@ -1293,6 +1315,7 @@ int main(void) {
   looksWritePlugin(&worn);
   refresh(true);
   friendsInit();
+  plazaInit();
   moodLoad(mole.mood);
   animOpen(&happy, "happy");
 
@@ -1340,8 +1363,14 @@ int main(void) {
     friendsUpdate();
     Look friendLook;
     Mood friendMood;
-    bool friendTop = tab == TAB_FRIENDS && !title && scene == SCENE_MOLE && !sliding() &&
+    bool plaza = inPlaza();
+    bool friendTop = tab == TAB_FRIENDS && !title && scene == SCENE_MOLE && !sliding() && !plaza &&
                      friendsTop(&friendLook, &friendMood);
+    if (plaza) {
+      circlePosition cp;
+      hidCircleRead(&cp);
+      plazaUpdate(0, &cp);
+    }
     looksShow(friendTop ? &friendLook : tab == TAB_DRESS && !title ? &trying : &worn);
     if (scene != SCENE_BURST)
       moodLoad(friendTop ? friendMood : tab == TAB_DRESS && !title ? MOOD_COUNT : mole.mood);
@@ -1375,6 +1404,7 @@ int main(void) {
   }
 
   saveRules();
+  plazaExit();
   friendsExit();
   musicStop();
   animClose(&burst);
