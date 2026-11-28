@@ -600,6 +600,7 @@ static volatile bool away = false;  // in HOME Menu or asleep: not playing
 // CTRPF's sound service: its own exit path closes it, but closing the game
 // from the block screen doesn't go through there, so it's closed by hand.
 extern "C" void ncsndExit(void);
+extern "C" int cmThreadsMoved;  // cores.c
 namespace CTRPluginFramework {
 
 static char moleLine[240];
@@ -1026,7 +1027,7 @@ int main(void) {
     return 0;
   }
   // The app shows this line, so you can tell the plugin is really running.
-  plog("start %016llX", tid);
+  plog("start %016llX, %d off core 1", tid, cmThreadsMoved);
   Rules rules = readRules();
   bool counted = true;
   for (u64 k : rules.skip) counted &= k != tid;
