@@ -67,3 +67,6 @@ void moreArrow(int x, int y, u32 tick);
 // Clips drawing to a box on the bottom screen (the lists scroll under it).
 void clipBottom(int x, int y, int w, int h);
 void noClip(void);
+// Clips to a box inside the current clip (a portrait in a scrolling list), and back.
+void clipInside(int x, int y, int w, int h);
+void clipRestore(void);

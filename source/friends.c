@@ -13,6 +13,7 @@
 #include "draw.h"
 #include "net.h"
 #include "plaza.h"
+#include "plaza_mole.h"
 #include "sound.h"
 #include "ui.h"
 
@@ -285,12 +286,6 @@ static Mood faceMood(const char* f) {
   static const Mood M[6] = {MOOD_PROUD, MOOD_FOCUSED, MOOD_SMUG, MOOD_FIRED_UP, MOOD_ZEN,
                             MOOD_SHOCKED};
   return M[faceIndex(f)];
-}
-
-// misc atlas faces: 0 focused, 1 proud, 2 zen, 3 annoyed, 4 furious.
-static int faceIcon(const char* f) {
-  static const int I[6] = {1, 0, 1, 0, 2, 3};
-  return I[faceIndex(f)];
 }
 
 static void weekLine(const Person* p, char* buf, int n) {
@@ -1007,7 +1002,27 @@ static void loading(int x, int y) {
   }
 }
 
-static void face(const char* f, int x, int y) { image(sheetMisc, faceIcon(f), x, y); }
+// Someone's own Mole in their look and face, standing with his feet at
+// (fx, fy), [k] screen px a half-size sprite px (plaza_mole.c's frames).
+static void ownMole(const Person* p, float fx, float fy, float k) {
+  const char* look = !strcmp(p->id, me.id) ? myLook : p->look;
+  char sheet[24];
+  snprintf(sheet, sizeof sheet, "idle_%s", FACES[faceIndex(p->face)]);
+  // His middle is at x 80 of the half-size canvas, his feet at 94.
+  if (!plazaMoleDraw(look, sheet, 0, fx + 14 * k, fy, k, true))
+    plazaMoleDraw(look, "idle_proud", 0, fx + 14 * k, fy, k, true);
+}
+
+// Their Mole as a bust, from mid body to over his head, on a tile of their
+// colour: the lists' portrait (the app's busts).
+static void bust(const Person* p, int x, int y) {
+  rect(x, y, 48, 48, C_INK);
+  rect(x + 1, y + 1, 46, 46, RGB(0xD3, 0xED, 0xB2));
+  rect(x + 1, y + 30, 46, 17, RGB(0xB5, 0xDC, 0x8C));
+  clipInside(x + 1, y + 1, 46, 46);
+  ownMole(p, x + 24, y + 50, 0.66f);
+  clipRestore();
+}
 
 static void personRow(const Person* p, int place, int x, int y, int w, bool you) {
   u32 c = personColor(p->look);
@@ -1021,7 +1036,7 @@ static void personRow(const Person* p, int place, int x, int y, int w, bool you)
     textBig(tx + 10, y + 16, b, place <= 3 ? C_CHESTNUT : C_MUTED, 2, ALIGN_CENTER);
     tx += 24;
   }
-  face(p->face, tx, y + 1);
+  bust(p, tx, y + 1);
   text(tx + 54, y + 10, you ? "YOU" : p->name, C_INK, ALIGN_LEFT);
   char wl[64];
   weekLine(p, wl, sizeof wl);
@@ -1301,10 +1316,13 @@ static void podium(int x, int base, int h, int place, const Person* p) {
   if (!p) return;
   // The champion hops now and then, like the app's.
   int hop = place == 1 && (tick % 240) < 20 ? (int)(sinf((tick % 240) * 3.14159f / 20) * 10) : 0;
-  int fy = base - h - 48 - hop;
-  face(p->face, x + 8, fy);
-  if (place == 1) {
-    int cx = x + 32, cy = fy - 6;
+  // Their own Mole stands on the hill.
+  ownMole(p, x + 32, base - h + 3 - hop, 0.6f);
+  // The champion's crown sits on his head, unless a hat is in the way.
+  Look l;
+  lookParse(!strcmp(p->id, me.id) ? myLook : p->look, &l);
+  if (place == 1 && !l.hat) {
+    int cx = x + 32, cy = base - h + 3 - hop - 44;
     rect(cx - 11, cy, 22, 6, C_WARN);
     rect(cx - 11, cy - 5, 4, 5, C_WARN);
     rect(cx - 2, cy - 7, 4, 7, C_WARN);

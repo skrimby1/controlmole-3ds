@@ -269,17 +269,52 @@ void moreArrow(int x, int y, u32 tick) {
 
 // The screens are portrait framebuffers turned sideways, so the scissor box
 // is in rotated coordinates.
+static int clipX, clipY, clipW, clipH;
+static bool clipOn;
+
+static void scissor(int x, int y, int w, int h) {
+  C2D_Flush();
+  C3D_SetScissor(GPU_SCISSOR_NORMAL, SCR_H - (y + h), BOT_W - (x + w), SCR_H - y, BOT_W - x);
+}
+
+void clipInside(int x, int y, int w, int h) {
+  x += drawDX;
+  if (clipOn) {
+    int x1 = x + w, y1 = y + h;
+    if (x < clipX) x = clipX;
+    if (y < clipY) y = clipY;
+    if (x1 > clipX + clipW) x1 = clipX + clipW;
+    if (y1 > clipY + clipH) y1 = clipY + clipH;
+    w = x1 - x, h = y1 - y;
+  }
+  if (x < 0) w += x, x = 0;
+  if (y < 0) h += y, y = 0;
+  if (x + w > BOT_W) w = BOT_W - x;
+  if (y + h > SCR_H) h = SCR_H - y;
+  if (w <= 0 || h <= 0) x = y = 0, w = h = 0;
+  scissor(x, y, w > 0 ? w : 1, h > 0 ? h : 1);
+}
+
+void clipRestore(void) {
+  if (clipOn) scissor(clipX, clipY, clipW, clipH);
+  else {
+    C2D_Flush();
+    C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
+  }
+}
+
 void clipBottom(int x, int y, int w, int h) {
   // Follows the page while it slides, kept on the screen.
   x += drawDX;
   if (x < 0) w += x, x = 0;
   if (x + w > BOT_W) w = BOT_W - x;
   if (w <= 0) w = 1, x = x >= BOT_W ? BOT_W - 1 : 0;
-  C2D_Flush();
-  C3D_SetScissor(GPU_SCISSOR_NORMAL, SCR_H - (y + h), BOT_W - (x + w), SCR_H - y, BOT_W - x);
+  clipX = x, clipY = y, clipW = w, clipH = h, clipOn = true;
+  scissor(x, y, w, h);
 }
 
 void noClip(void) {
+  clipOn = false;
   C2D_Flush();
   C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
 }
