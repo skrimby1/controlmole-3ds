@@ -1004,14 +1004,26 @@ static void loading(int x, int y) {
 
 // Someone's own Mole in their look and face, standing with his feet at
 // (fx, fy), [k] screen px a half-size sprite px (plaza_mole.c's frames).
-static void ownMole(const Person* p, float fx, float fy, float k) {
+// [crowned] swaps his hat for the looks' crown, like the app's champion.
+static void ownMoleAs(const Person* p, float fx, float fy, float k, bool crowned) {
   const char* look = !strcmp(p->id, me.id) ? myLook : p->look;
+  char key[64];
+  if (crowned) {
+    Look l, c;
+    lookParse(look, &l);
+    lookParse("chestnut/red/crown", &c);
+    l.hat = c.hat;
+    lookKey(&l, key, sizeof key);
+    look = key;
+  }
   char sheet[24];
   snprintf(sheet, sizeof sheet, "idle_%s", FACES[faceIndex(p->face)]);
   // His middle is at x 80 of the half-size canvas, his feet at 94.
   if (!plazaMoleDraw(look, sheet, 0, fx + 14 * k, fy, k, true))
     plazaMoleDraw(look, "idle_proud", 0, fx + 14 * k, fy, k, true);
 }
+
+static void ownMole(const Person* p, float fx, float fy, float k) { ownMoleAs(p, fx, fy, k, false); }
 
 // Their Mole as a bust, from mid body to over his head, on a tile of their
 // colour: the lists' portrait (the app's busts).
@@ -1305,7 +1317,7 @@ static void drawGroups(void) {
   }
 }
 
-// A molehill podium: 2, 1, 3, with each Mole's face on top and a little
+// A molehill podium: 2, 1, 3, with each one's own Mole on top and the
 // crown on the champion. [base] is the hills' foot.
 static void podium(int x, int base, int h, int place, const Person* p) {
   const u32 FILL[3] = {RGB(0xF0, 0xC0, 0x30), RGB(0xC8, 0xC8, 0xD8), RGB(0xC8, 0x80, 0x48)};
@@ -1316,19 +1328,8 @@ static void podium(int x, int base, int h, int place, const Person* p) {
   if (!p) return;
   // The champion hops now and then, like the app's.
   int hop = place == 1 && (tick % 240) < 20 ? (int)(sinf((tick % 240) * 3.14159f / 20) * 10) : 0;
-  // Their own Mole stands on the hill.
-  ownMole(p, x + 32, base - h + 3 - hop, 0.6f);
-  // The champion's crown sits on his head, unless a hat is in the way.
-  Look l;
-  lookParse(!strcmp(p->id, me.id) ? myLook : p->look, &l);
-  if (place == 1 && !l.hat) {
-    int cx = x + 32, cy = base - h + 3 - hop - 44;
-    rect(cx - 11, cy, 22, 6, C_WARN);
-    rect(cx - 11, cy - 5, 4, 5, C_WARN);
-    rect(cx - 2, cy - 7, 4, 7, C_WARN);
-    rect(cx + 7, cy - 5, 4, 5, C_WARN);
-    rect(cx - 1, cy + 2, 2, 2, C_BAND);
-  }
+  // Their own Mole stands on the hill, and the champion wears the crown.
+  ownMoleAs(p, x + 32, base - h + 3 - hop, 0.6f, place == 1);
 }
 
 static void drawBoard(void) {
